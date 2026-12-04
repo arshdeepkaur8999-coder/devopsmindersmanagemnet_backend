@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PLACEHOLDER_SECRET = "replace-with-secret-of-at-least-32-characters"
@@ -76,6 +76,15 @@ class Settings(BaseSettings):
     allow_self_approval: bool = True
     # Interactive docs: always on outside production.
     docs_enabled: bool | None = None
+
+    @field_validator("database_url")
+    @classmethod
+    def _normalize_database_url(cls, v: str) -> str:
+        # Hosts such as Render provide postgres:// or postgresql://; we use the psycopg 3 driver.
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
 
     @model_validator(mode="after")
     def _check_production_secrets(self):

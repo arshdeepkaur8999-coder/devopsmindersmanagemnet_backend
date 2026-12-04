@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: growth-api
+    runtime: python
+    region: singapore
+    plan: free
+    branch: main
+    buildCommand: pip install .
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /docs
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: APP_ENV
+        value: production
+      - key: DOCS_ENABLED
+        value: "true"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: growth-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: OAUTH_REDIRECT_BASE_URL
+        sync: false
+      - key: AI_PROVIDER
+        value: ""
+      - key: OPENAI_API_KEY
+        sync: false
+
+databases:
+  - name: growth-db
+    region: singapore
+    plan: free
