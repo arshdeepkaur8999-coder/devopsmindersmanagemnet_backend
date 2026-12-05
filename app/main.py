@@ -18,7 +18,12 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[settings.frontend_origin],
+        allow_origins=list(
+            dict.fromkeys(
+                [settings.frontend_origin]
+                + [o.strip().rstrip("/") for o in settings.cors_origins.split(",") if o.strip()]
+            )
+        ),
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Workspace-Id", "Idempotency-Key"],

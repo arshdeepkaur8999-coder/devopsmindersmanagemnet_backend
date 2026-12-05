@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     password_reset_expire_minutes: int = 60
     email_verification_expire_hours: int = 48
     frontend_origin: str = "http://localhost:3000"
+    cors_origins: str = ""  # extra allowed origins, comma-separated
     registration_enabled: bool = True
     rate_limit_enabled: bool = True
     login_rate_limit: int = 10  # attempts per window, per client IP
