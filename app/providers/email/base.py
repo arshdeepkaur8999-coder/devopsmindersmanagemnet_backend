@@ -27,7 +27,17 @@ class ConsoleEmailProvider:
             log.info("email (console provider) queued", extra={"subject": subject})
 
 
-_provider: EmailProvider = ConsoleEmailProvider()
+def _build_provider() -> EmailProvider:
+    if settings.email_provider == "resend":
+        if not settings.email_api_key or not settings.email_from:
+            raise RuntimeError("EMAIL_PROVIDER=resend requires EMAIL_API_KEY and EMAIL_FROM")
+        from app.providers.email.resend import ResendEmailProvider
+
+        return ResendEmailProvider(settings.email_api_key, settings.email_from)
+    return ConsoleEmailProvider()
+
+
+_provider: EmailProvider = _build_provider()
 
 
 def get_email_provider() -> EmailProvider:
