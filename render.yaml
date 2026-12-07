@@ -24,7 +24,9 @@ services:
       - key: TOKEN_ENCRYPTION_KEY
         sync: false
       - key: FRONTEND_ORIGIN
-        sync: false
+        value: https://devopsmindersmanagemnet.vercel.app
+      - key: CORS_ORIGINS
+        value: http://localhost:3000,https://devopsmindersmanagemnet.vercel.app
       - key: OAUTH_REDIRECT_BASE_URL
         sync: false
       - key: AI_PROVIDER
