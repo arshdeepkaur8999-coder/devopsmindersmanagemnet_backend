@@ -1,3 +1,4 @@
+import secrets
 import uuid
 from datetime import timedelta
 
@@ -5,29 +6,50 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import WorkspaceContext
-from app.core.exceptions import conflict, not_found
+from app.core.exceptions import conflict, not_found, unauthorized
 from app.db.base import utcnow
-from app.models import IntentEvent, Product
+from app.models import IntentEvent, Product, Workspace
 from app.schemas.product import EventSummary, EventTrack, TopProduct
+from app.services import audit
 
 # Weights used to rank products by buying intent.
 WEIGHTS = {"view": 1, "click": 2, "cart": 5}
 
 
-def track(db: Session, ctx: WorkspaceContext, data: EventTrack) -> IntentEvent:
+def track(db: Session, workspace_id: uuid.UUID, data: EventTrack) -> IntentEvent:
     if data.product_id is not None and not db.scalar(
-        select(Product.id).where(Product.id == data.product_id, Product.workspace_id == ctx.workspace.id)
+        select(Product.id).where(Product.id == data.product_id, Product.workspace_id == workspace_id)
     ):
         raise not_found("Product not found.")
     if data.event_type in ("view", "click", "cart") and data.product_id is None:
         raise conflict("This event type needs a product_id.", "PRODUCT_REQUIRED")
     ev = IntentEvent(
-        workspace_id=ctx.workspace.id, visitor_id=data.visitor_id.strip(), product_id=data.product_id,
+        workspace_id=workspace_id, visitor_id=data.visitor_id.strip(), product_id=data.product_id,
         event_type=data.event_type, source_platform=data.source_platform, meta=data.metadata,
     )
     db.add(ev)
     db.flush()
     return ev
+
+
+def get_pixel_key(db: Session, ctx: WorkspaceContext) -> str | None:
+    return ctx.workspace.pixel_key
+
+
+def rotate_pixel_key(db: Session, ctx: WorkspaceContext) -> str:
+    """Creates or replaces the key. The old key stops working immediately. Caller commits."""
+    ctx.workspace.pixel_key = "pk_" + secrets.token_urlsafe(24)
+    audit.record(db, action="workspace.pixel_key_rotated", entity_type="workspace", entity_id=ctx.workspace.id,
+                 workspace_id=ctx.workspace.id, actor_user_id=ctx.user.id)
+    db.flush()
+    return ctx.workspace.pixel_key
+
+
+def workspace_id_for_pixel_key(db: Session, key: str) -> uuid.UUID:
+    ws = db.scalar(select(Workspace.id).where(Workspace.pixel_key == key))
+    if ws is None:
+        raise unauthorized("INVALID_PIXEL_KEY", "Pixel key is not valid.")
+    return ws
 
 
 def _since(days: int):

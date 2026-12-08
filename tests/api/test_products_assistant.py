@@ -260,3 +260,89 @@ def test_assistant_not_configured_and_counts_toward_limit(client, workspace_team
     h = workspace_team["viewer"].headers_ws
     r = client.post(A, headers=h, json={"message": "hi"})
     assert r.status_code == 503 and r.json()["error"]["code"] == "AI_NOT_CONFIGURED"
+
+
+def _key(client, h):
+    r = client.post(f"{E}/pixel-key/rotate", headers=h)
+    assert r.status_code == 200, r.text
+    return r.json()["pixel_key"]
+
+
+def test_pixel_key_management_permissions(client, workspace_team):
+    t = workspace_team
+    adm, ed = t["admin"].headers_ws, t["editor"].headers_ws
+    assert client.get(f"{E}/pixel-key", headers=adm).json() == {"pixel_key": None}
+    assert client.post(f"{E}/pixel-key/rotate", headers=ed).status_code == 403
+    assert client.get(f"{E}/pixel-key", headers=ed).status_code == 403
+    k1 = _key(client, adm)
+    assert k1.startswith("pk_") and client.get(f"{E}/pixel-key", headers=adm).json() == {"pixel_key": k1}
+    k2 = _key(client, adm)
+    assert k2 != k1
+
+
+def test_public_pixel_records_event_without_login(client, workspace_team):
+    t = workspace_team
+    adm, ed = t["admin"].headers_ws, t["editor"].headers_ws
+    p = make(client, ed)
+    key = _key(client, adm)
+    body = {"pixel_key": key, "visitor_id": "anon-1", "product_id": p["id"], "event_type": "view",
+            "source_platform": "website"}
+    r = client.post(f"{E}/pixel", json=body, headers={"Origin": "https://customer-shop.example"})
+    assert r.status_code == 202 and r.json() == {"status": "accepted"}
+    assert r.headers["access-control-allow-origin"] == "*"
+    assert "access-control-allow-credentials" not in r.headers
+    assert client.get(f"{E}/summary", headers=ed).json()["total_events"] == 1
+    # rotated key: old one stops working
+    new = _key(client, adm)
+    r = client.post(f"{E}/pixel", json=body, headers={"Origin": "https://customer-shop.example"})
+    assert r.status_code == 401 and r.headers["access-control-allow-origin"] == "*"
+    assert r.json()["error"]["code"] == "INVALID_PIXEL_KEY"
+    assert client.post(f"{E}/pixel", json={**body, "pixel_key": new}).status_code == 202
+
+
+def test_public_pixel_isolation_and_validation(client, workspace_team):
+    t = workspace_team
+    p = make(client, t["editor"].headers_ws)
+    out_key = _key(client, t["outsider"].headers_ws)
+    body = {"pixel_key": out_key, "visitor_id": "v", "product_id": p["id"], "event_type": "view"}
+    # a key from workspace B cannot write against workspace A's product
+    assert client.post(f"{E}/pixel", json=body).status_code == 404
+    assert client.get(f"{E}/summary", headers=t["editor"].headers_ws).json()["total_events"] == 0
+    assert client.post(f"{E}/pixel", json={**body, "pixel_key": "nope"}).status_code == 401
+    assert client.post(f"{E}/pixel", json={k: v for k, v in body.items() if k != "pixel_key"}).status_code == 422
+    assert client.post(f"{E}/pixel", json={**body, "event_type": "purchase"}).status_code == 422
+    assert client.post(f"{E}/pixel", json={**body, "product_id": None}).status_code == 409
+
+
+def test_public_pixel_preflight_and_cors_scope(client):
+    r = client.options(f"{E}/pixel", headers={"Origin": "https://any.example", "Access-Control-Request-Method": "POST",
+                                              "Access-Control-Request-Headers": "content-type"})
+    assert r.status_code == 204 and r.headers["access-control-allow-origin"] == "*"
+    assert "POST" in r.headers["access-control-allow-methods"]
+    # other endpoints stay restricted to the configured frontend origins
+    r = client.get("/api/v1/events/summary", headers={"Origin": "https://any.example"})
+    assert "access-control-allow-origin" not in r.headers
+
+
+def test_public_pixel_key_rate_limit(client, workspace_team, monkeypatch):
+    from app.core.config import settings
+
+    t = workspace_team
+    p = make(client, t["editor"].headers_ws)
+    key = _key(client, t["admin"].headers_ws)
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    monkeypatch.setattr(settings, "pixel_key_rate_limit", 2)
+    body = {"pixel_key": key, "visitor_id": "v", "product_id": p["id"], "event_type": "view"}
+    assert [client.post(f"{E}/pixel", json=body).status_code for _ in range(3)] == [202, 202, 429]
+
+
+def test_assistant_allows_settings_and_analytics(client, workspace_team):
+    h = workspace_team["viewer"].headers_ws
+    spy = Spy({"reply": "x", "suggested_route": "/analytics"})
+    set_ai_provider(spy)
+    try:
+        assert client.post(A, headers=h, json={"message": "go"}).json()["suggested_route"] == "/analytics"
+        spy.payload = {"reply": "x", "suggested_route": "/settings"}
+        assert client.post(A, headers=h, json={"message": "go"}).json()["suggested_route"] == "/settings"
+    finally:
+        set_ai_provider(None)

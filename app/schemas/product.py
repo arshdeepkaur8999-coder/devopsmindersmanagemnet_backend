@@ -119,6 +119,16 @@ class EventTrack(BaseModel):
         return v
 
 
+class PixelEventTrack(EventTrack):
+    """Public pixel payload. The key identifies the workspace; there is no login."""
+
+    pixel_key: str = Field(min_length=1, max_length=64)
+
+
+class PixelKeyOut(BaseModel):
+    pixel_key: str | None  # null until the first rotate
+
+
 class EventOut(BaseModel):
     id: uuid.UUID
     created_at: datetime

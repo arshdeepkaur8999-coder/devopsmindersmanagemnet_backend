@@ -9,7 +9,7 @@ from app.schemas.assistant import ChatRequest, ChatResponse, safe_route
 from app.services import ai_service
 
 # In-app routes the assistant may suggest. Keep in sync with the frontend.
-ROUTES = ["/dashboard", "/content", "/calendar", "/leads", "/research", "/products", "/settings/integrations"]
+ROUTES = ["/dashboard", "/content", "/calendar", "/leads", "/research", "/products", "/analytics", "/settings"]
 
 ASSISTANT_SYSTEM = (
     "You are the in-app buying and marketing assistant for a business using GrowthOS. You help the user find "

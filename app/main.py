@@ -5,6 +5,7 @@ from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import RequestContextMiddleware, configure_logging
+from app.core.public_cors import PublicCORSMiddleware
 
 
 def create_app() -> FastAPI:
@@ -29,6 +30,8 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "X-Workspace-Id", "Idempotency-Key"],
     )
     app.add_middleware(RequestContextMiddleware)
+    # Outermost: opens CORS for the public tracking pixel path only.
+    app.add_middleware(PublicCORSMiddleware, paths={f"{settings.api_v1_prefix}/events/pixel"})
     register_exception_handlers(app)
     app.include_router(api_router, prefix=settings.api_v1_prefix)
 

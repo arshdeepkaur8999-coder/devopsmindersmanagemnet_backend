@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     ai_daily_limit_per_workspace: int = 50
     ai_generate_rate_limit: int = 10  # per client IP per window
     events_track_rate_limit: int = 120  # intent events per client IP per window
+    pixel_ip_rate_limit: int = 120  # public pixel requests per client IP per window
+    pixel_key_rate_limit: int = 1200  # public pixel requests per workspace per window
     # Optional pricing (USD per 1M tokens). Cost is stored as null when unset; never guessed.
     ai_input_cost_per_1m: float | None = None
     ai_output_cost_per_1m: float | None = None
