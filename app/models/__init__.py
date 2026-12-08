@@ -6,6 +6,7 @@ from app.models.idempotency import IdempotencyKey
 from app.models.integration import Integration, OAuthState, SecretRecord, WebhookEvent
 from app.models.lead import Lead, LeadActivity
 from app.models.membership import Membership
+from app.models.product import IntentEvent, Product
 from app.models.research import ResearchReport, ResearchSource
 from app.models.user import OneTimeToken, RefreshTokenSession, User
 from app.models.workspace import Workspace
@@ -21,6 +22,7 @@ __all__ = [
     "ExportJob",
     "IdempotencyKey",
     "Integration",
+    "IntentEvent",
     "Lead",
     "LeadActivity",
     "MediaAsset",
@@ -28,6 +30,7 @@ __all__ = [
     "Membership",
     "OAuthState",
     "OneTimeToken",
+    "Product",
     "RefreshTokenSession",
     "ResearchReport",
     "ResearchSource",

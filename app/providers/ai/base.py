@@ -68,12 +68,17 @@ class MockAIProvider:
     name = "mock"
 
     def complete_json(self, system: str, user: str) -> AIResult:
-        return AIResult(
-            text=json.dumps({"title": "Mock draft title", "body": "Mock generated draft body."}),
-            model="mock-model",
-            prompt_tokens=10,
-            completion_tokens=5,
-        )
+        if "in-app buying and marketing assistant" in system:
+            payload = {"reply": "Mock assistant reply.", "steps": ["Open products", "Generate a campaign"],
+                       "suggested_route": "/products"}
+        elif "Requested platforms:" in user:
+            line = next(x for x in user.splitlines() if x.startswith("Requested platforms:"))
+            platforms = [p.strip(" .") for p in line.split(":", 1)[1].split(",")]
+            payload = {"drafts": [{"platform": p, "title": f"Mock {p} title", "body": f"Mock {p} body."}
+                                  for p in platforms]}
+        else:
+            payload = {"title": "Mock draft title", "body": "Mock generated draft body."}
+        return AIResult(text=json.dumps(payload), model="mock-model", prompt_tokens=10, completion_tokens=5)
 
 
 _override: AIProvider | None = None
