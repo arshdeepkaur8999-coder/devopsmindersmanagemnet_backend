@@ -5,15 +5,20 @@ from app.api.deps import WorkspaceContext
 from app.core.exceptions import not_found
 from app.models import BrandProfile, MediaAsset
 from app.schemas.brand import BrandProfileIn, BrandProfileOut
-from app.services import audit
+from app.services import audit, media_service
 
 
-def _out(b: BrandProfile | None) -> BrandProfileOut:
+def _out(db: Session, b: BrandProfile | None) -> BrandProfileOut:
     if b is None:
         return BrandProfileOut()
+    logo_url = None
+    if b.logo_asset_id is not None:
+        asset = db.get(MediaAsset, b.logo_asset_id)
+        logo_url = media_service.public_url(asset.storage_key) if asset else None
     return BrandProfileOut(
         id=b.id,
         logo_asset_id=b.logo_asset_id,
+        logo_url=logo_url,
         website=b.website,
         services=b.services or [],
         audience=b.audience,
@@ -25,7 +30,7 @@ def _out(b: BrandProfile | None) -> BrandProfileOut:
 
 
 def get_profile(db: Session, ctx: WorkspaceContext) -> BrandProfileOut:
-    return _out(db.scalar(select(BrandProfile).where(BrandProfile.workspace_id == ctx.workspace.id)))
+    return _out(db, db.scalar(select(BrandProfile).where(BrandProfile.workspace_id == ctx.workspace.id)))
 
 
 def put_profile(db: Session, ctx: WorkspaceContext, data: BrandProfileIn) -> BrandProfileOut:
@@ -52,4 +57,4 @@ def put_profile(db: Session, ctx: WorkspaceContext, data: BrandProfileIn) -> Bra
         workspace_id=ctx.workspace.id, actor_user_id=ctx.user.id,
     )
     db.commit()
-    return _out(b)
+    return _out(db, b)

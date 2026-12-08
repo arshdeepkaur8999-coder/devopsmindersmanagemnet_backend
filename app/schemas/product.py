@@ -3,7 +3,9 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl, TypeAdapter, field_validator
+from pydantic import (
+    AfterValidator, BaseModel, ConfigDict, Field, HttpUrl, TypeAdapter, computed_field, field_validator, model_validator,
+)
 
 from app.schemas.content import ContentDraftResponse, Platform
 
@@ -26,11 +28,18 @@ class ProductCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     category: str = Field(min_length=1, max_length=100)
     price: Price
+    original_price: Price | None = None  # MRP; must not be below price
     currency: Currency
     image_url: Url | None = None
     product_url: Url
     description: str = Field(default="", max_length=5000)
     in_stock: bool = True
+
+    @model_validator(mode="after")
+    def _mrp(self):
+        if self.original_price is not None and self.original_price < self.price:
+            raise ValueError("original_price must not be lower than price")
+        return self
 
     @field_validator("sku", "title", "category")
     @classmethod
@@ -46,6 +55,7 @@ class ProductUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     category: str | None = Field(default=None, min_length=1, max_length=100)
     price: Price | None = None
+    original_price: Price | None = None  # send null to clear
     currency: Currency | None = None
     image_url: Url | None = None  # send null to clear
     product_url: Url | None = None
@@ -70,6 +80,7 @@ class ProductOut(BaseModel):
     title: str
     category: str
     price: Decimal  # serialised as a string to avoid float rounding, e.g. "19.99"
+    original_price: Decimal | None
     currency: str
     image_url: str | None
     product_url: str
@@ -77,6 +88,27 @@ class ProductOut(BaseModel):
     in_stock: bool
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def discount_percent(self) -> float | None:
+        """(original_price - price) / original_price * 100, rounded to 2 places; null when there is no discount."""
+        if self.original_price is None or self.original_price <= self.price:
+            return None
+        return float(round((self.original_price - self.price) * 100 / self.original_price, 2))
+
+
+class CategoryStock(BaseModel):
+    category: str
+    total: int
+    in_stock: int
+
+
+class ProductSummary(BaseModel):
+    total_products: int
+    in_stock: int
+    out_of_stock: int
+    categories: list[CategoryStock]
 
 
 class CampaignRequest(BaseModel):

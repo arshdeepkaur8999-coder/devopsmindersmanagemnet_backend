@@ -21,6 +21,7 @@ class Product(UUIDMixin, TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(200))
     category: Mapped[str] = mapped_column(String(100))
     price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    original_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))  # MRP before discount
     currency: Mapped[str] = mapped_column(String(3))
     image_url: Mapped[str | None] = mapped_column(String(1000))
     product_url: Mapped[str] = mapped_column(String(1000))

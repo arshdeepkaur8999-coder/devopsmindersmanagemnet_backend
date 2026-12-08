@@ -24,6 +24,7 @@ class BrandProfileIn(BaseModel):
 class BrandProfileOut(BaseModel):
     id: uuid.UUID | None = None  # null until the workspace saves a profile
     logo_asset_id: uuid.UUID | None = None
+    logo_url: str | None = None  # public https URL of the uploaded logo, resolved from logo_asset_id
     website: str | None = None
     services: list[str] = []
     audience: str | None = None

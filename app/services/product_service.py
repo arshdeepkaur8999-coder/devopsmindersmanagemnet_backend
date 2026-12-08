@@ -1,14 +1,18 @@
+import base64
 import json
 import uuid
+from decimal import Decimal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Numeric, and_, case, func, or_, select, type_coerce
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import WorkspaceContext
-from app.core.exceptions import conflict, not_found
+from app.core.exceptions import AppError, conflict, not_found
 from app.models import BrandProfile, Product
-from app.schemas.product import CampaignOut, CampaignRequest, ProductCreate, ProductOut, ProductUpdate
+from app.schemas.product import (
+    CampaignOut, CampaignRequest, CategoryStock, ProductCreate, ProductOut, ProductSummary, ProductUpdate,
+)
 from app.services import ai_service, audit, content_service, intent_service
 from app.services.pagination import paginate
 
@@ -77,6 +81,10 @@ def update_product(db: Session, ctx: WorkspaceContext, product_id: uuid.UUID, da
             raise conflict(f"{field} cannot be null.", "INVALID_FIELD")
     if "sku" in changes and _sku_taken(db, ctx, changes["sku"], exclude=p.id):
         raise _sku_conflict()
+    price = changes.get("price", p.price)
+    original = changes["original_price"] if "original_price" in changes else p.original_price
+    if original is not None and original < price:
+        raise AppError("INVALID_PRICE", "original_price must not be lower than price.", 422)
     for k, v in changes.items():
         setattr(p, k, v)
     try:
@@ -95,17 +103,102 @@ def delete_product(db: Session, ctx: WorkspaceContext, product_id: uuid.UUID) ->
     db.flush()
 
 
-def list_products(db: Session, ctx: WorkspaceContext, *, q, category, in_stock, limit, cursor):
+SORTS = ("newest", "price_asc", "price_desc", "discount_desc", "name_asc")
+
+
+def _discount_expr():
+    """Discount percent in SQL, 0 when there is no MRP or no discount, so it sorts without nulls."""
+    pct = (Product.original_price - Product.price) * 100 / Product.original_price
+    return type_coerce(
+        case((and_(Product.original_price.is_not(None), Product.original_price > Product.price), func.round(pct, 2)),
+             else_=0),
+        Numeric(12, 2),
+    )
+
+
+def _sort_spec(sort: str):
+    """(sql expression, descending, cursor value parser) for the non-default sorts."""
+    return {
+        "price_asc": (Product.price, False, Decimal),
+        "price_desc": (Product.price, True, Decimal),
+        "discount_desc": (_discount_expr(), True, Decimal),
+        "name_asc": (func.lower(Product.title), False, str),
+    }[sort]
+
+
+def _encode(sort: str, value, id_: uuid.UUID) -> str:
+    return base64.urlsafe_b64encode(json.dumps({"s": sort, "v": str(value), "id": str(id_)}).encode()).decode()
+
+
+def _decode(cursor: str, sort: str) -> tuple[str, uuid.UUID]:
+    try:
+        d = json.loads(base64.urlsafe_b64decode(cursor.encode()))
+        if d["s"] != sort:
+            raise ValueError
+        return d["v"], uuid.UUID(d["id"])
+    except Exception:
+        raise AppError("INVALID_CURSOR", "The pagination cursor is invalid.", 422) from None
+
+
+def _keyset(db: Session, stmt, sort: str, limit: int, cursor: str | None):
+    """Keyset pagination on (sort expression, id). The cursor is only valid for the sort it was issued for."""
+    expr, desc, parse = _sort_spec(sort)
+    if cursor:
+        raw, cid = _decode(cursor, sort)
+        try:
+            val = parse(raw)
+        except Exception:
+            raise AppError("INVALID_CURSOR", "The pagination cursor is invalid.", 422) from None
+        after = (expr < val, and_(expr == val, Product.id < cid)) if desc else (
+            expr > val, and_(expr == val, Product.id > cid))
+        stmt = stmt.where(or_(*after))
+    order = (expr.desc(), Product.id.desc()) if desc else (expr, Product.id)
+    rows = db.execute(stmt.add_columns(expr.label("_sv")).order_by(*order).limit(limit + 1)).all()
+    nxt = None
+    if len(rows) > limit:
+        rows = rows[:limit]
+        nxt = _encode(sort, rows[-1][1], rows[-1][0].id)
+    return rows, nxt
+
+
+def list_products(db: Session, ctx: WorkspaceContext, *, q, category, in_stock, min_price=None, max_price=None,
+                  sort="newest", limit, cursor):
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise AppError("INVALID_PRICE_RANGE", "min_price must not be greater than max_price.", 422)
     stmt = select(Product).where(Product.workspace_id == ctx.workspace.id)
     if category:
         stmt = stmt.where(func.lower(Product.category) == category.lower())
     if in_stock is not None:
         stmt = stmt.where(Product.in_stock == in_stock)
+    if min_price is not None:
+        stmt = stmt.where(Product.price >= min_price)
+    if max_price is not None:
+        stmt = stmt.where(Product.price <= max_price)
     if q:
         pat = _like(q)
         stmt = stmt.where(or_(Product.title.ilike(pat, escape="\\"), Product.sku.ilike(pat, escape="\\")))
-    rows, nxt = paginate(db, stmt, Product, limit, cursor, descending=True)
+    if sort == "newest":
+        rows, nxt = paginate(db, stmt, Product, limit, cursor, descending=True)
+    else:
+        rows, nxt = _keyset(db, stmt, sort, limit, cursor)
     return [ProductOut.model_validate(r[0]) for r in rows], nxt
+
+
+def summary(db: Session, ctx: WorkspaceContext) -> ProductSummary:
+    """Workspace-wide stock counts, independent of pagination. Categories are grouped ignoring case."""
+    stocked = func.coalesce(func.sum(case((Product.in_stock.is_(True), 1), else_=0)), 0)
+    rows = db.execute(
+        select(func.min(Product.category), func.count(), stocked)
+        .where(Product.workspace_id == ctx.workspace.id)
+        .group_by(func.lower(Product.category))
+        .order_by(func.lower(Product.category))
+    ).all()
+    total = sum(r[1] for r in rows)
+    in_stock = sum(int(r[2]) for r in rows)
+    return ProductSummary(
+        total_products=total, in_stock=in_stock, out_of_stock=total - in_stock,
+        categories=[CategoryStock(category=r[0], total=r[1], in_stock=int(r[2])) for r in rows],
+    )
 
 
 # --- AI campaign generator ---

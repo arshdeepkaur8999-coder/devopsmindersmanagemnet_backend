@@ -1,5 +1,6 @@
 import uuid
-from typing import Annotated
+from decimal import Decimal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 
@@ -8,7 +9,7 @@ from app.core.config import settings
 from app.core.permissions import Permission
 from app.core.rate_limit import rate_limit
 from app.schemas.common import Page
-from app.schemas.product import CampaignOut, CampaignRequest, ProductCreate, ProductOut, ProductUpdate
+from app.schemas.product import CampaignOut, CampaignRequest, ProductCreate, ProductOut, ProductSummary, ProductUpdate
 from app.services import product_service as svc
 
 router = APIRouter(prefix="/products", tags=["products"])
@@ -23,11 +24,21 @@ def list_products(
     q: Annotated[str | None, Query(max_length=100)] = None,
     category: Annotated[str | None, Query(max_length=100)] = None,
     in_stock: bool | None = None,
+    min_price: Annotated[Decimal | None, Query(ge=0, max_digits=12, decimal_places=2)] = None,
+    max_price: Annotated[Decimal | None, Query(ge=0, max_digits=12, decimal_places=2)] = None,
+    sort: Literal["newest", "price_asc", "price_desc", "discount_desc", "name_asc"] = "newest",
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     cursor: str | None = None,
 ):
-    items, nxt = svc.list_products(db, ctx, q=q, category=category, in_stock=in_stock, limit=limit, cursor=cursor)
+    items, nxt = svc.list_products(db, ctx, q=q, category=category, in_stock=in_stock,
+                                min_price=min_price, max_price=max_price, sort=sort, limit=limit, cursor=cursor)
     return Page[ProductOut](items=items, next_cursor=nxt)
+
+
+# Fixed paths must be declared before /{product_id}.
+@router.get("/summary", response_model=ProductSummary)
+def summary(db: DbSession, ctx: Reader):
+    return svc.summary(db, ctx)
 
 
 @router.post("", status_code=201, response_model=ProductOut)

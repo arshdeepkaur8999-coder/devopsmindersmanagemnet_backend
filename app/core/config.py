@@ -75,7 +75,10 @@ class Settings(BaseSettings):
     storage_region: str = "us-east-1"
     storage_access_key_id: str = ""
     storage_secret_access_key: str = ""
+    # Public https base of the bucket/CDN (e.g. https://pub-xxxx.r2.dev or https://cdn.example.com). Required for uploads.
+    storage_public_base_url: str = ""
     media_max_bytes: int = 5_000_000
+    upload_rate_limit: int = 20  # uploads per client IP per window
     upload_expire_seconds: int = 300
     max_request_bytes: int = 1_000_000
     metrics_token: str = ""  # enables GET /metrics when set

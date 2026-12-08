@@ -1,8 +1,8 @@
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
-    assistant, auth, brand, calendar, content, dashboard, events, integrations, leads, products, research, webhooks,
-    workspaces,
+    assistant, auth, brand, calendar, content, dashboard, events, integrations, leads, products, research, uploads,
+    webhooks, workspaces,
 )
 
 api_router = APIRouter()
@@ -19,3 +19,4 @@ api_router.include_router(webhooks.router)
 api_router.include_router(products.router)
 api_router.include_router(events.router)
 api_router.include_router(assistant.router)
+api_router.include_router(uploads.router)
